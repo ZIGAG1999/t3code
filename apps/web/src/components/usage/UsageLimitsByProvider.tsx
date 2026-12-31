@@ -1,29 +1,34 @@
-import type { ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
+/* oxlint-disable t3code/no-untranslated-copy -- this fork's own view is English only */
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
+  censorEmails,
   CHATGPT_USAGE_URL,
-  collectExternalUsageLinks,
-  collectLimitNotices,
-  formatDuration,
-  formatResetsIn,
+  collectHttpQuotaSources,
   type LimitAccount,
   type LimitPool,
   type LimitPoolWindow,
   type LimitPresentations,
   limitAccountName,
   remainingPercent,
+  usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
-import { AlertTriangleIcon, ExternalLinkIcon } from "lucide-react";
+import {
+  collectExternalUsageLinks,
+  collectLimitNotices,
+  formatDuration,
+  formatResetsIn,
+} from "@t3tools/shared/usageLimitsCopy";
+import { useMessages } from "gt-react";
 import type { CSSProperties, ReactNode } from "react";
 
-import { ensureLocalApi } from "../../localApi";
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { OpenAI } from "../Icons";
 import { providerClients } from "../settings/providerDriverMeta";
-import { Alert, AlertTitle } from "../ui/alert";
-import { Button } from "../ui/button";
 import { ResetCredits, WindowBar, barColor } from "./UsageLimits";
+import { ExternalUsageMessage, LimitNotices, ManageUsageButton } from "./UsageLimitsPooled";
 import { collectLimitSections, type LimitSection, nextRefill } from "./usageLimitSections";
 
 /**
@@ -61,16 +66,21 @@ function WindowCell({
   readonly now: number;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
-  const resetsIn = formatResetsIn(window, now);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const m = useMessages();
+  const resetsIn = formatResetsIn(window, now, m, "in");
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
-      <CellHeading label={window.label} value={`${remainingPercent(window)}%`} />
+      <CellHeading
+        label={window.label}
+        value={`${usageLimitDisplayPercent(remainingPercent(window), showUsed)}%`}
+      />
       <WindowBar color={color} window={window} now={now} />
       <span className="truncate text-xs text-muted-foreground tabular-nums">
         {window.resetsAt && resetsIn ? (
           <>
-            <span className="text-foreground">{resetsIn.replace("resets ", "")}</span>
-            {` · ${formatUpcomingTimestamp(window.resetsAt, timestampFormat, now)}`}
+            <span className="text-foreground">{resetsIn.replace(/^resets /, "")}</span>
+            {` · ${formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)}`}
           </>
         ) : (
           "No reset pending"
@@ -86,15 +96,18 @@ function WindowCell({
  * points.
  */
 function TotalCell({ column, now }: { readonly column: LimitPoolWindow; readonly now: number }) {
-  const next = nextRefill(column);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const m = useMessages();
+  const next = nextRefill(column, now);
+  const capacity = column.members.length * 100;
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <span className="truncate text-xs text-muted-foreground">{column.label}</span>
       <span className="flex items-baseline gap-1.5">
         <span className="text-2xl font-semibold text-foreground tabular-nums">
-          {column.totalRemainingPercent}%
+          {showUsed ? capacity - column.totalRemainingPercent : column.totalRemainingPercent}%
         </span>
-        <span className="text-xs text-muted-foreground">remaining</span>
+        <span className="text-xs text-muted-foreground">{showUsed ? "used" : "remaining"}</span>
       </span>
       <span className="text-xs text-muted-foreground tabular-nums">
         {next ? (
@@ -102,10 +115,10 @@ function TotalCell({ column, now }: { readonly column: LimitPoolWindow; readonly
             <span className="font-medium text-foreground">
               ↻ +{Math.round(next.member.refillPercent)}%
             </span>{" "}
-            {next.at <= now ? "now" : `in ${formatDuration(next.at - now)}`}
+            {`in ${formatDuration(next.at - now, m)}`}
           </>
         ) : (
-          `of ${column.members.length * 100}%`
+          `of ${capacity}%`
         )}
       </span>
     </div>
@@ -180,13 +193,16 @@ function AccountRows({
               return window ? (
                 <WindowCell
                   key={`${column.kind}:${column.id}`}
-                  window={window}
+                  window={{ ...window, label: column.label }}
                   color={color}
                   now={now}
                 />
               ) : (
                 <span key={`${column.kind}:${column.id}`} className="text-xs text-muted-foreground">
-                  {column.label}: not reported
+                  {column.label}:{" "}
+                  {column.kind === "monthly" && account.limits.zeroSpendCap
+                    ? "$0 cap"
+                    : "not reported"}
                 </span>
               );
             })
@@ -254,9 +270,15 @@ export function UsageLimitsByProvider({
   readonly now: number;
   readonly hiddenDrivers?: ReadonlySet<ServerProvider["driver"]>;
 }) {
-  const sections = collectLimitSections(presentations, now, hiddenDrivers);
-  const notices = collectLimitNotices(presentations, { includeUnmetered: true });
-  const externalLinks = collectExternalUsageLinks(presentations);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const m = useMessages();
+  const sections = collectLimitSections(presentations, now, hiddenDrivers, m);
+  const quotaSources = collectHttpQuotaSources(presentations);
+  // Accounts can censor to the same text, and notices are keyed by it.
+  const notices = [
+    ...new Set(collectLimitNotices(presentations, m, { includeUnmetered: true }).map(censorEmails)),
+  ];
+  const externalLinks = collectExternalUsageLinks(presentations, m);
   // One column count for the whole page, so bars line up across providers.
   const gridColumns = Math.max(
     1,
@@ -264,7 +286,10 @@ export function UsageLimitsByProvider({
   );
   return (
     <div className="flex flex-col gap-8">
-      {sections.length === 0 && notices.length === 0 && externalLinks.length === 0 ? (
+      {sections.length === 0 &&
+      notices.length === 0 &&
+      externalLinks.length === 0 &&
+      quotaSources.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No provider on the selected environments reports subscription limits.
         </p>
@@ -277,9 +302,35 @@ export function UsageLimitsByProvider({
           now={now}
         />
       ))}
+      {quotaSources.map((source) => (
+        <section key={source.key} className="space-y-3 rounded-xl border p-4">
+          <h2 className="text-sm font-medium">{source.label}</h2>
+          {source.quotaAccounts?.map((account) => (
+            <div key={account.id} className="space-y-1">
+              <h3 className="text-sm font-medium">{censorEmails(account.label)}</h3>
+              {account.windows.map((window) => {
+                const reset = formatResetsIn(window, now, m);
+                return (
+                  <div
+                    key={window.id}
+                    className="flex justify-between gap-3 text-sm text-muted-foreground"
+                  >
+                    <span>{window.label}</span>
+                    <span>
+                      {usageLimitDisplayPercent(remainingPercent(window), showUsed)}%{" "}
+                      {showUsed ? "used" : "left"}
+                      {reset ? ` · ${reset}` : ""}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </section>
+      ))}
       {externalLinks.map((link) => (
         <section
-          key={link.url}
+          key={`${link.driver}:${link.url}`}
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4"
         >
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -289,43 +340,17 @@ export function UsageLimitsByProvider({
             <div className="min-w-0 space-y-1">
               <h2 className="text-sm font-medium">{link.label}</h2>
               <p className="text-xs break-words text-muted-foreground">
-                {link.accounts.join(", ")}
+                {censorEmails(link.accounts.join(", "))}
               </p>
-              {link.url === CHATGPT_USAGE_URL ? (
-                <p className="text-xs text-muted-foreground">
-                  View usage in ChatGPT with your connected account.
-                </p>
-              ) : link.message ? (
-                <p className="max-w-xl text-xs text-muted-foreground">{link.message}</p>
-              ) : null}
+              <p className="max-w-xl text-xs text-muted-foreground empty:hidden">
+                <ExternalUsageMessage link={link} />
+              </p>
             </div>
           </div>
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            onClick={() => void ensureLocalApi().shell.openExternal(link.url)}
-          >
-            Manage usage
-            <ExternalLinkIcon className="size-3.5" aria-hidden="true" />
-          </Button>
+          <ManageUsageButton link={link} />
         </section>
       ))}
       <LimitNotices notices={notices} />
     </div>
-  );
-}
-
-/** Sources and providers that could not be read, so a missing bar is not mistaken for a full one. */
-function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
-  if (notices.length === 0) return null;
-  return (
-    <Alert variant="warning" controlAlignment="first-line">
-      <AlertTriangleIcon />
-      {notices.map((notice) => (
-        <AlertTitle key={notice} className="break-words">
-          {notice}
-        </AlertTitle>
-      ))}
-    </Alert>
   );
 }

@@ -1,10 +1,7 @@
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderUsageWindow,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { collectLimitSections, limitsEmptyState, nextRefill } from "./usageLimitSections";
@@ -45,7 +42,7 @@ const claudeWindow = (id: string, label: string): ServerProviderUsageWindow => (
 });
 
 describe("collectLimitSections", () => {
-  it("lists every provider in a fixed order and leads Claude with its model allowance", () => {
+  it("names a stock server's Claude windows by length and leads with the model allowance", () => {
     const claude = provider({
       instanceId: ProviderInstanceId.make("claude"),
       driver: ProviderDriverKind.make("claudeAgent"),
@@ -53,9 +50,9 @@ describe("collectLimitSections", () => {
       usageLimits: {
         checkedAt,
         windows: [
-          claudeWindow("five_hour", "5-hour limit"),
-          claudeWindow("seven_day", "7-day limit"),
-          claudeWindow("seven_day_fable_5", "7-day Fable 5"),
+          claudeWindow("five_hour", "Session"),
+          claudeWindow("seven_day", "Weekly"),
+          claudeWindow("seven_day_fable_5", "Fable 5"),
         ],
       },
     });
@@ -63,7 +60,6 @@ describe("collectLimitSections", () => {
     expect(sections.map((section) => [section.driver, section.pool !== null])).toEqual([
       ["claudeAgent", true],
       ["codex", false],
-      ["grok", false],
       ["opencode", false],
       ["cursor", false],
       ["antigravity", false],
@@ -84,8 +80,39 @@ describe("collectLimitSections", () => {
     expect(collectLimitSections(presentations([other]), now).at(-1)?.driver).toBe("future");
   });
 
+  it("keeps Cursor's total for an account that reports nothing else", () => {
+    const cursor = (id: string, windowIds: string[]) =>
+      provider({
+        instanceId: ProviderInstanceId.make(id),
+        driver: ProviderDriverKind.make("cursor"),
+        auth: { status: "authenticated", email: `${id}@example.com` },
+        usageLimits: {
+          checkedAt,
+          windows: windowIds.map((windowId) => ({
+            id: windowId,
+            kind: "monthly" as const,
+            label: windowId,
+            usedPercent: 10,
+          })),
+        },
+      });
+    const split = cursor("split", ["totalPercentUsed", "autoPercentUsed", "apiPercentUsed"]);
+    const columnsOf = (providers: ServerProvider[]) => {
+      const section = collectLimitSections(presentations(providers), now).find(
+        ({ driver }) => driver === "cursor",
+      );
+      return section?.pool ? section.columns.map(({ id }) => id) : null;
+    };
+    expect(columnsOf([split])).toEqual(["autoPercentUsed", "apiPercentUsed"]);
+    expect(columnsOf([split, cursor("total", ["totalPercentUsed"])])).toEqual([
+      "totalPercentUsed",
+      "autoPercentUsed",
+      "apiPercentUsed",
+    ]);
+  });
+
   it("leaves out providers hidden on the Usage page", () => {
-    const hidden = new Set([ProviderDriverKind.make("codex"), ProviderDriverKind.make("grok")]);
+    const hidden = new Set([ProviderDriverKind.make("codex")]);
     expect(
       collectLimitSections(presentations([]), now, hidden).map((section) => section.driver),
     ).toEqual(["claudeAgent", "opencode", "cursor", "antigravity"]);
@@ -117,7 +144,7 @@ describe("nextRefill", () => {
     const session = section?.pool
       ? section.columns.find((column) => column.kind === "session")
       : undefined;
-    const next = session ? nextRefill(session) : null;
+    const next = session ? nextRefill(session, now) : null;
     expect(next?.member.refillPercent).toBe(60);
     expect(next?.at).toBe(Date.parse("2026-09-25T14:00:00.000Z"));
   });
