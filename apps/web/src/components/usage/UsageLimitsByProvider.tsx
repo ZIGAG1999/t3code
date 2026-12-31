@@ -274,9 +274,10 @@ export function UsageLimitsByProvider({
   const m = useMessages();
   const sections = collectLimitSections(presentations, now, hiddenDrivers, m);
   const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations, m, { includeUnmetered: true }).map(
-    censorEmails,
-  );
+  // Accounts can censor to the same text, and notices are keyed by it.
+  const notices = [
+    ...new Set(collectLimitNotices(presentations, m, { includeUnmetered: true }).map(censorEmails)),
+  ];
   const externalLinks = collectExternalUsageLinks(presentations, m);
   // One column count for the whole page, so bars line up across providers.
   const gridColumns = Math.max(
