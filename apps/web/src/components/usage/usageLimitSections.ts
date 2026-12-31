@@ -14,8 +14,8 @@ import { cursorUsageWindowDetails, limitsNotice } from "@t3tools/shared/usageLim
 import { mSource } from "gt-react";
 
 /** Limits always lists these providers, in this order, whether or not they have accounts. */
-const SECTION_ORDER = ["claudeAgent", "codex", "grok", "opencode", "cursor", "antigravity"].map(
-  (driver) => ProviderDriverKind.make(driver),
+const SECTION_ORDER = ["claudeAgent", "codex", "opencode", "cursor", "antigravity"].map((driver) =>
+  ProviderDriverKind.make(driver),
 );
 
 export type LimitSection =

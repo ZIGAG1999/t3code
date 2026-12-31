@@ -60,7 +60,7 @@ describe("collectLimitSections", () => {
     expect(sections.map((section) => [section.driver, section.pool !== null])).toEqual([
       ["claudeAgent", true],
       ["codex", false],
-      ["grok", false],
+
       ["opencode", false],
       ["cursor", false],
       ["antigravity", false],
@@ -82,7 +82,7 @@ describe("collectLimitSections", () => {
   });
 
   it("leaves out providers hidden on the Usage page", () => {
-    const hidden = new Set([ProviderDriverKind.make("codex"), ProviderDriverKind.make("grok")]);
+    const hidden = new Set([ProviderDriverKind.make("codex")]);
     expect(
       collectLimitSections(presentations([]), now, hidden).map((section) => section.driver),
     ).toEqual(["claudeAgent", "opencode", "cursor", "antigravity"]);
