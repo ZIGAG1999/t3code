@@ -1,10 +1,7 @@
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderUsageWindow,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { collectLimitSections, limitsEmptyState, nextRefill } from "./usageLimitSections";
@@ -45,7 +42,7 @@ const claudeWindow = (id: string, label: string): ServerProviderUsageWindow => (
 });
 
 describe("collectLimitSections", () => {
-  it("lists every provider in a fixed order and leads Claude with its model allowance", () => {
+  it("names a stock server's Claude windows by length and leads with the model allowance", () => {
     const claude = provider({
       instanceId: ProviderInstanceId.make("claude"),
       driver: ProviderDriverKind.make("claudeAgent"),
@@ -53,9 +50,9 @@ describe("collectLimitSections", () => {
       usageLimits: {
         checkedAt,
         windows: [
-          claudeWindow("five_hour", "5-hour limit"),
-          claudeWindow("seven_day", "7-day limit"),
-          claudeWindow("seven_day_fable_5", "7-day Fable 5"),
+          claudeWindow("five_hour", "Session"),
+          claudeWindow("seven_day", "Weekly"),
+          claudeWindow("seven_day_fable_5", "Fable 5"),
         ],
       },
     });

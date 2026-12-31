@@ -1,14 +1,17 @@
-import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+/* oxlint-disable t3code/no-untranslated-copy -- this fork's own view is English only */
+import { getProviderSummary } from "@t3tools/client-runtime/provider-status";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   collectLimitAccounts,
   collectLimitPools,
+  displayLimitWindows,
   type LimitPool,
   type LimitPoolWindow,
   type LimitPresentations,
-  limitsNotice,
 } from "@t3tools/shared/usageLimits";
-
-import { getProviderSummary } from "../settings/providerStatus";
+import { cursorUsageWindowDetails, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { mSource } from "gt-react";
 
 /** Limits always lists these providers, in this order, whether or not they have accounts. */
 const SECTION_ORDER = ["claudeAgent", "codex", "grok", "opencode", "cursor", "antigravity"].map(
@@ -45,6 +48,7 @@ export function collectLimitSections(
   presentations: LimitPresentations,
   now: number,
   hidden: ReadonlySet<ServerProvider["driver"]> = new Set(),
+  resolve = mSource,
 ): readonly LimitSection[] {
   const pools = collectLimitPools(
     collectLimitAccounts(presentations, { includeUnmetered: true }),
@@ -63,13 +67,14 @@ export function collectLimitSections(
   return drivers.map((driver): LimitSection => {
     const pool = pools.find((candidate) => candidate.driver === driver);
     return pool
-      ? { driver, pool, columns: limitColumns(pool) }
+      ? { driver, pool, columns: limitColumns(pool, resolve) }
       : {
           driver,
           pool: null,
           empty: limitsEmptyState(
             providers.filter((provider) => provider.driver === driver),
             loading,
+            resolve,
           ),
         };
   });
@@ -85,10 +90,25 @@ export function nextRefill(column: LimitPoolWindow) {
 }
 
 /** Claude's model allowance (`seven_day_<model>`) leads its account-wide windows. */
-function limitColumns(pool: LimitPool): readonly LimitPoolWindow[] {
+function limitColumns(pool: LimitPool, resolve: typeof mSource): readonly LimitPoolWindow[] {
+  if (pool.driver === "cursor") {
+    return displayLimitWindows(pool).map((window) => ({
+      ...window,
+      label: cursorUsageWindowDetails(window.id, pool, resolve)?.label ?? window.label,
+    }));
+  }
   if (pool.driver !== "claudeAgent") return pool.windows;
   const scoped = (window: LimitPoolWindow) => window.id.startsWith("seven_day_");
-  return [...pool.windows.filter(scoped), ...pool.windows.filter((window) => !scoped(window))];
+  return [...pool.windows.filter(scoped), ...pool.windows.filter((window) => !scoped(window))].map(
+    (window) => ({ ...window, label: claudeWindowLabel(window) }),
+  );
+}
+
+/** Named by length here too: a stock server, such as the desktop app's, says "Session" and "Weekly". */
+function claudeWindowLabel({ id, label }: LimitPoolWindow): string {
+  if (id === "five_hour") return "5-hour limit";
+  if (id === "seven_day") return "7-day limit";
+  return id.startsWith("seven_day_") ? `7-day ${label.replace(/^7-day /, "")}` : label;
 }
 
 /**
@@ -98,16 +118,19 @@ function limitColumns(pool: LimitPool): readonly LimitPoolWindow[] {
 export function limitsEmptyState(
   providers: readonly ServerProvider[],
   loading = false,
+  resolve = mSource,
 ): LimitsEmptyState {
   const provider = providers.find((candidate) => candidate.enabled && candidate.installed);
   const shown = provider ?? providers[0];
   const disabled = (detail: string) => ({ headline: "Disabled", detail });
-  if (!shown && loading) return { headline: getProviderSummary(undefined).headline, detail: null };
+  if (!shown && loading) {
+    return { headline: getProviderSummary(undefined, resolve).headline, detail: null };
+  }
   if (!shown) return disabled("Not set up on the selected environments.");
   if (!provider || shown.auth.status === "unauthenticated") {
-    const summary = getProviderSummary(shown);
+    const summary = getProviderSummary(shown, resolve);
     return disabled(summary.detail ?? summary.headline);
   }
   if (!shown.usageLimits) return disabled("Does not report usage limits.");
-  return disabled(limitsNotice(shown.usageLimits) ?? "No limits reported.");
+  return disabled(limitsNotice(shown.usageLimits, resolve) ?? "No limits reported.");
 }
