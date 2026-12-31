@@ -60,7 +60,6 @@ describe("collectLimitSections", () => {
     expect(sections.map((section) => [section.driver, section.pool !== null])).toEqual([
       ["claudeAgent", true],
       ["codex", false],
-
       ["opencode", false],
       ["cursor", false],
       ["antigravity", false],
@@ -79,6 +78,37 @@ describe("collectLimitSections", () => {
       usageLimits: { checkedAt, windows: [claudeWindow("five_hour", "Session")] },
     });
     expect(collectLimitSections(presentations([other]), now).at(-1)?.driver).toBe("future");
+  });
+
+  it("keeps Cursor's total for an account that reports nothing else", () => {
+    const cursor = (id: string, windowIds: string[]) =>
+      provider({
+        instanceId: ProviderInstanceId.make(id),
+        driver: ProviderDriverKind.make("cursor"),
+        auth: { status: "authenticated", email: `${id}@example.com` },
+        usageLimits: {
+          checkedAt,
+          windows: windowIds.map((windowId) => ({
+            id: windowId,
+            kind: "monthly" as const,
+            label: windowId,
+            usedPercent: 10,
+          })),
+        },
+      });
+    const split = cursor("split", ["totalPercentUsed", "autoPercentUsed", "apiPercentUsed"]);
+    const columnsOf = (providers: ServerProvider[]) => {
+      const section = collectLimitSections(presentations(providers), now).find(
+        ({ driver }) => driver === "cursor",
+      );
+      return section?.pool ? section.columns.map(({ id }) => id) : null;
+    };
+    expect(columnsOf([split])).toEqual(["autoPercentUsed", "apiPercentUsed"]);
+    expect(columnsOf([split, cursor("total", ["totalPercentUsed"])])).toEqual([
+      "totalPercentUsed",
+      "autoPercentUsed",
+      "apiPercentUsed",
+    ]);
   });
 
   it("leaves out providers hidden on the Usage page", () => {
@@ -114,7 +144,7 @@ describe("nextRefill", () => {
     const session = section?.pool
       ? section.columns.find((column) => column.kind === "session")
       : undefined;
-    const next = session ? nextRefill(session) : null;
+    const next = session ? nextRefill(session, now) : null;
     expect(next?.member.refillPercent).toBe(60);
     expect(next?.at).toBe(Date.parse("2026-09-25T14:00:00.000Z"));
   });

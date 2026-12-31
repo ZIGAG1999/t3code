@@ -596,18 +596,19 @@ export function collectLimitAccounts(
 /** Hub accounts whose read failed and that no other report shows as a row, with their names. */
 export function unshownFailedHubAccounts(
   presentations: LimitPresentations,
+  options: LimitCollectOptions = {},
 ): ReadonlyMap<UsageLimitSourceAccount, string> {
   const resolveKey = limitAccountKeyResolver(presentations);
   const shownRows = new Set<string>();
   for (const [environmentId, presentation] of presentations) {
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
-      if (provider.usageLimits && limitsNotice(provider.usageLimits) === null) {
+      if (provider.usageLimits && !skipLimits(provider.usageLimits, options)) {
         shownRows.add(nativeRowKey(resolveKey, environmentId, provider));
       }
     }
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       for (const account of source.accounts) {
-        if (limitsNotice(account.usageLimits) === null) {
+        if (!skipLimits(account.usageLimits, options)) {
           shownRows.add(hubRowKey(resolveKey, environmentId, source, account));
         }
       }
@@ -1000,7 +1001,7 @@ export function collectLimitNotices(
     presentations.size > 1 ? `${environmentLabel} · ${subject}` : subject;
   const notices = new Set<string>();
   // A failed hub read needs no notice when another report already shows the account's row.
-  const failedAccounts = unshownFailedHubAccounts(presentations);
+  const failedAccounts = unshownFailedHubAccounts(presentations, options);
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
@@ -1057,6 +1058,11 @@ export function censorEmail(email: string): string {
   return `${email.slice(0, 1)}${CENSOR}@${domain.slice(0, 1)}${CENSOR}${tld}`;
 }
 
+/** Censors every email inside a longer text, such as a notice or an account label. */
+export function censorEmails(text: string): string {
+  return text.replace(EMAIL_PATTERN, censorEmail);
+}
+
 /** Hub accounts keep their auth file name and native ones show their email, both censored. */
 export function limitAccountName(account: LimitAccount): string | null {
   const { email, sourceAccountId } = account;
@@ -1065,7 +1071,7 @@ export function limitAccountName(account: LimitAccount): string | null {
     if (email && at >= 0) {
       return `${sourceAccountId.slice(0, at)}${censorEmail(email)}${sourceAccountId.slice(at + email.length)}`;
     }
-    return sourceAccountId.replace(EMAIL_PATTERN, censorEmail);
+    return censorEmails(sourceAccountId);
   }
   return email ? censorEmail(email) : account.displayName;
 }

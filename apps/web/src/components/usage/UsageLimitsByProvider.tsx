@@ -2,6 +2,7 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import {
+  censorEmails,
   CHATGPT_USAGE_URL,
   collectHttpQuotaSources,
   type LimitAccount,
@@ -97,7 +98,7 @@ function WindowCell({
 function TotalCell({ column, now }: { readonly column: LimitPoolWindow; readonly now: number }) {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const m = useMessages();
-  const next = nextRefill(column);
+  const next = nextRefill(column, now);
   const capacity = column.members.length * 100;
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
@@ -114,7 +115,7 @@ function TotalCell({ column, now }: { readonly column: LimitPoolWindow; readonly
             <span className="font-medium text-foreground">
               ↻ +{Math.round(next.member.refillPercent)}%
             </span>{" "}
-            {next.at <= now ? "now" : `in ${formatDuration(next.at - now, m)}`}
+            {`in ${formatDuration(next.at - now, m)}`}
           </>
         ) : (
           `of ${capacity}%`
@@ -198,7 +199,10 @@ function AccountRows({
                 />
               ) : (
                 <span key={`${column.kind}:${column.id}`} className="text-xs text-muted-foreground">
-                  {column.label}: not reported
+                  {column.label}:{" "}
+                  {column.kind === "monthly" && account.limits.zeroSpendCap
+                    ? "$0 cap"
+                    : "not reported"}
                 </span>
               );
             })
@@ -270,7 +274,9 @@ export function UsageLimitsByProvider({
   const m = useMessages();
   const sections = collectLimitSections(presentations, now, hiddenDrivers, m);
   const quotaSources = collectHttpQuotaSources(presentations);
-  const notices = collectLimitNotices(presentations, m, { includeUnmetered: true });
+  const notices = collectLimitNotices(presentations, m, { includeUnmetered: true }).map(
+    censorEmails,
+  );
   const externalLinks = collectExternalUsageLinks(presentations, m);
   // One column count for the whole page, so bars line up across providers.
   const gridColumns = Math.max(
@@ -300,7 +306,7 @@ export function UsageLimitsByProvider({
           <h2 className="text-sm font-medium">{source.label}</h2>
           {source.quotaAccounts?.map((account) => (
             <div key={account.id} className="space-y-1">
-              <h3 className="text-sm font-medium">{account.label}</h3>
+              <h3 className="text-sm font-medium">{censorEmails(account.label)}</h3>
               {account.windows.map((window) => {
                 const reset = formatResetsIn(window, now, m);
                 return (
@@ -333,7 +339,7 @@ export function UsageLimitsByProvider({
             <div className="min-w-0 space-y-1">
               <h2 className="text-sm font-medium">{link.label}</h2>
               <p className="text-xs break-words text-muted-foreground">
-                {link.accounts.join(", ")}
+                {censorEmails(link.accounts.join(", "))}
               </p>
               <p className="max-w-xl text-xs text-muted-foreground empty:hidden">
                 <ExternalUsageMessage link={link} />

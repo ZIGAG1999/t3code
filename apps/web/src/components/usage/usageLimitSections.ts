@@ -85,14 +85,23 @@ export function collectLimitSections(
  * window only gets back what its session has left, so this reads the pool's
  * refill rather than the session's own usage.
  */
-export function nextRefill(column: LimitPoolWindow) {
-  return column.resets.find((reset) => reset.member.refillPercent > 0) ?? null;
+export function nextRefill(column: LimitPoolWindow, now: number) {
+  return column.resets.find((reset) => reset.at > now && reset.member.refillPercent > 0) ?? null;
 }
 
 /** Claude's model allowance (`seven_day_<model>`) leads its account-wide windows. */
 function limitColumns(pool: LimitPool, resolve: typeof mSource): readonly LimitPoolWindow[] {
   if (pool.driver === "cursor") {
-    return displayLimitWindows(pool).map((window) => ({
+    const shown = displayLimitWindows(pool);
+    // The pool hides its total behind the split allowances, but some accounts report only the total.
+    const onlyTotal = pool.windows.filter(
+      (window) =>
+        !shown.includes(window) &&
+        window.members.some(({ account }) =>
+          account.limits.windows.every(({ id }) => !shown.some((column) => column.id === id)),
+        ),
+    );
+    return [...onlyTotal, ...shown].map((window) => ({
       ...window,
       label: cursorUsageWindowDetails(window.id, pool, resolve)?.label ?? window.label,
     }));

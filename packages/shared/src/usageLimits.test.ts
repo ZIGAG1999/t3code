@@ -1191,6 +1191,38 @@ describe("unmetered accounts", () => {
     });
     expect(account?.limits.windows).toEqual([window]);
   });
+
+  it("does not also report a failed hub read of an account that has a row", () => {
+    const checkedAt = "2026-09-03T11:30:00.000Z";
+    const failedHub = {
+      id: UsageLimitSourceId.make("hub"),
+      kind: "cliproxy" as const,
+      label: "Hub",
+      checkedAt,
+      accounts: [
+        {
+          id: "grok-someone@example.com.json",
+          driver: grok,
+          email: "someone@example.com",
+          usageLimits: {
+            checkedAt,
+            windows: [],
+            unavailable: { reason: "probeFailed" as const },
+          },
+        },
+      ],
+    };
+    const input = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        {
+          entry: { target: { label: "Laptop" } },
+          serverConfig: { providers: [unmetered], usageLimitSources: [failedHub] },
+        },
+      ],
+    ]);
+    expect(collectLimitNotices(input, undefined, { includeUnmetered: true })).toEqual([]);
+  });
 });
 
 describe("pooled totals", () => {
