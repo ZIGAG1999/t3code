@@ -189,14 +189,14 @@ function ComboboxPopup({
       >
         <span
           className={cn(
-            "dropdown-glass relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-lg shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] transition-[scale,opacity] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)]",
+            "relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width)",
             className,
           )}
         >
           <ComboboxPrimitive.Popup
             // Electron drag hit-testing ignores z-index; items over a drag region would swallow clicks.
             className={cn(
-              "flex min-w-0 flex-1 flex-col overflow-hidden text-foreground [-webkit-app-region:no-drag]",
+              "dropdown-glass popup-motion flex min-w-0 flex-1 origin-(--transform-origin) flex-col overflow-hidden rounded-lg text-foreground shadow-popup transition-[scale,opacity] [-webkit-app-region:no-drag] dark:shadow-popup-dark",
               maxHeight === "available"
                 ? "max-h-(--available-height)"
                 : "max-h-[min(var(--available-height),23rem)]",

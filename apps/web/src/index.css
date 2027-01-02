@@ -232,7 +232,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      (composer context, pills). */
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
+  --ease-surface: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --shadow-popup: 0 2px 6px -2px rgb(0 0 0 / 12%), 0 14px 36px -14px rgb(0 0 0 / 28%);
+  --shadow-popup-dark: 0 2px 6px rgb(0 0 0 / 24%), 0 16px 40px -14px rgb(0 0 0 / 64%);
   /* The composer's elevation: a soft drop pulled in under the surface, shared
      by the composer, its context strip and attached banners. */
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
@@ -614,6 +617,31 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @variant dark {
     background: color-mix(in srgb, var(--background) 64%, transparent);
+  }
+}
+
+@utility popup-motion {
+  @media (prefers-reduced-motion: no-preference) {
+    &:not([data-instant]) {
+      transition-duration: 180ms;
+      transition-timing-function: var(--ease-surface);
+
+      &[data-starting-style] {
+        opacity: 0;
+
+        /* An aligned select opens with its current item already under the pointer. */
+        &:not([data-side="none"]) {
+          scale: 0.93;
+        }
+      }
+
+      &[data-ending-style] {
+        opacity: 0;
+        scale: 0.97;
+        transition-duration: 100ms;
+        transition-timing-function: ease-out;
+      }
+    }
   }
 }
 
